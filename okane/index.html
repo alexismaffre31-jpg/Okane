@@ -784,6 +784,12 @@ function balance(a, upTo) {
   return round2(b);
 }
 const liveAccounts = () => S.accounts.filter(a => !a.archived);
+function defaultAccountId() {
+  const last = acc(S.profile.lastAccountId);
+  if (last && !last.archived) return last.id;
+  const l = liveAccounts();
+  return (l.find(a => a.type === 'courant') || l[0] || {}).id || '';
+}
 function netWorth(upTo) { return round2(liveAccounts().filter(a => (a.initialDate || '') <= (upTo || '9999')).reduce((s, a) => s + balance(a, upTo), 0)); }
 function nwSeries() {
   const accs = liveAccounts(); if (!accs.length) return [];
@@ -1297,13 +1303,17 @@ function renderTrip() {
 function recRow(r) {
   const nx = r.active ? nextOcc(r) : null;
   const badge = ruleBadge(r);
-  const meta = !r.active ? 'En pause' : nx ? `Prochain le ${fdm(nx)}` : `Le ${r.day === 1 ? '1er' : r.day} de chaque mois`;
-  return `<button type="button" class="row-simple ${r.active ? '' : 'paused'}" data-act="editRecurring" data-id="${r.id}">${badge}<span class="tx-main"><span class="tx-title">${esc(r.label)}</span><span class="tx-meta">${esc(meta)}</span></span><span class="amt ${r.type === 'income' ? 'inc' : ''}">${r.type === 'income' ? '+' : '−'}${money(r.amount)}</span></button>`;
+  const base = !r.active ? 'En pause' : nx ? `Prochain le ${fdm(nx)}` : `Le ${r.day === 1 ? '1er' : r.day} de chaque mois`;
+  const a = acc(r.accountId), hasAccs = liveAccounts().length > 0;
+  const meta = !a && hasAccs ? `<span class="over-txt">Sans compte</span>, ${esc(base.charAt(0).toLowerCase() + base.slice(1))}` : esc(base) + (a ? esc(`, ${a.name}`) : '');
+  return `<button type="button" class="row-simple ${r.active ? '' : 'paused'}" data-act="editRecurring" data-id="${r.id}">${badge}<span class="tx-main"><span class="tx-title">${esc(r.label)}</span><span class="tx-meta">${meta}</span></span><span class="amt ${r.type === 'income' ? 'inc' : ''}">${r.type === 'income' ? '+' : '−'}${money(r.amount)}</span></button>`;
 }
 function renderRecurring() {
   let h = pageTop('Récurrents', 'Plus', '<button type="button" class="txt-btn" data-act="newRecurring">Ajouter</button>');
   h += `<p class="page-sub">Ces opérations s’ajoutent toutes seules chaque mois, à la date prévue.</p>`;
   const subs = S.recurring.filter(r => r.subscription), others = S.recurring.filter(r => !r.subscription);
+  const noAcc = liveAccounts().length ? S.recurring.filter(r => r.active && !acc(r.accountId)).length : 0;
+  if (noAcc) h += `<div class="notice"><p>${noAcc === 1 ? 'Une récurrence n’est rattachée' : `${noAcc} récurrences ne sont rattachées`} à aucun compte : le montant compte dans le budget du mois mais n’est déduit d’aucun solde. Touche ${noAcc === 1 ? 'la ligne marquée' : 'les lignes marquées'} « Sans compte » pour choisir un compte.</p></div>`;
   if (!S.recurring.length) return h + `<div class="empty-card" style="margin-top:14px"><p>Loyer, salaire, abonnements streaming ou salle de sport : ajoute-les une fois, Okane les note chaque mois.</p><button type="button" class="btn small primary" data-act="newRecurring">Ajouter une opération récurrente</button></div>`;
   if (subs.length) {
     const tot = subs.filter(r => r.active && r.type === 'expense').reduce((s, r) => s + r.amount, 0);
@@ -1448,7 +1458,7 @@ function txSheet(opts = {}) {
   const date = t ? t.date : (opts.date || today());
   const accs = liveAccounts();
   const tripSel = t ? t.tripId : (opts.tripId || S.activeTripId || '');
-  const accSel = t ? (t.type === 'transfer' ? '' : t.accountId) : (acc(S.profile.lastAccountId) ? S.profile.lastAccountId : '');
+  const accSel = t ? (t.type === 'transfer' ? '' : t.accountId) : defaultAccountId();
   const tiles = kind => catsByUse(kind).map(c => `<label class="tile"><input type="radio" name="cat_${kind}" value="${c.id}" ${t && t.categoryId === c.id ? 'checked' : ''}><span><i aria-hidden="true">${esc(c.emoji)}</i>${esc(c.name)}</span></label>`).join('');
   const r = t && rule(t.recurringId);
   const yd = new Date(); yd.setDate(yd.getDate() - 1);
@@ -1567,6 +1577,8 @@ function savingsSheet(ps) {
 function recurringSheet(id) {
   const r = id ? rule(id) : null;
   const type = r ? r.type : 'expense';
+  const past = r ? S.tx.filter(t => t.recurringId === r.id) : [];
+  const pastN = past.length, pastNoAcc = past.some(t => !acc(t.accountId));
   const body = `${presetBox('Choisir un service', 'Netflix, Spotify, Free, Basic-Fit…', 'Rechercher un service', SERVICE_GROUPS)}
     <div class="seg3" role="radiogroup" aria-label="Type" style="margin-top:14px">${segRadio('ttype', 'expense', 'Dépense', type === 'expense')}${segRadio('ttype', 'income', 'Revenu', type === 'income')}</div>
     <label class="field"><span>Nom</span><input name="label" maxlength="60" value="${esc(r ? r.label : '')}" placeholder="Ex. Loyer, Netflix, Salle de sport"></label>
@@ -1574,12 +1586,14 @@ function recurringSheet(id) {
     <label class="field"><span>Chaque mois le</span><select name="day">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${(r ? r.day : new Date().getDate()) === i + 1 ? 'selected' : ''}>${i + 1}${i ? '' : 'er'}</option>`).join('')}</select></label></div>
     <label class="field f-exp"><span>Catégorie</span><select name="catExp">${catOptions('expense', r && r.type === 'expense' ? r.categoryId : 'abonnements')}</select></label>
     <label class="field f-inc"><span>Catégorie</span><select name="catInc">${catOptions('income', r && r.type === 'income' ? r.categoryId : 'salaire')}</select></label>
-    ${liveAccounts().length ? accPicker('accountId', r ? r.accountId : '', 'Compte', true) : ''}
+    ${liveAccounts().length ? accPicker('accountId', r ? r.accountId : defaultAccountId(), 'Compte', true) : ''}
+    ${liveAccounts().length ? '<p class="hint">Le montant sera déduit de ce compte à chaque échéance.</p>' : ''}
     <label class="field"><span>À partir de</span><input type="month" name="start" value="${r ? r.start : mkOf(today())}"></label>
     <p class="hint">Les échéances déjà passées depuis ce mois-ci sont notées automatiquement.</p>
     ${logoField(r ? r.logo : '')}
     <label class="switch f-exp"><span>C’est un abonnement</span><input type="checkbox" name="isSub" ${r && r.subscription ? 'checked' : ''}></label>
-    ${r ? `<label class="switch"><span>Active</span><input type="checkbox" name="active" ${r.active ? 'checked' : ''}></label>` : ''}`;
+    ${r ? `<label class="switch"><span>Active</span><input type="checkbox" name="active" ${r.active ? 'checked' : ''}></label>` : ''}
+    ${pastN ? `<label class="switch"><span>Appliquer le compte et la catégorie aux ${pastN} opération${pastN > 1 ? 's' : ''} déjà notée${pastN > 1 ? 's' : ''}</span><input type="checkbox" name="applyPast" ${pastNoAcc ? 'checked' : ''}></label><p class="hint">Laisse décoché si tu changes de banque et veux garder l’historique sur l’ancien compte.</p>` : ''}`;
   openSheet({
     title: r ? 'Modifier la récurrence' : 'Nouvelle récurrence', body, submit: 'Enregistrer',
     footExtra: r ? `<button type="button" class="btn danger-ghost" data-act="deleteRecurring" data-id="${r.id}">Supprimer la récurrence</button>` : '',
@@ -1605,7 +1619,8 @@ function recurringSheet(id) {
       const logo = val(form, 'logo');
       const data = { type: ty, label, amount, day: +val(form, 'day'), categoryId: ty === 'expense' ? val(form, 'catExp') : val(form, 'catInc'), accountId: checkedVal(form, 'accountId') || null, start, subscription: ty === 'expense' && isChecked(form, 'isSub'), logo: safeLogo(logo) ? logo : null };
       if (r) {
-        const wasActive = r.active, nowActive = isChecked(form, 'active');
+        const wasActive = r.active, nowActive = isChecked(form, 'active'), oldLabel = r.label;
+        if (isChecked(form, 'applyPast')) for (const t of S.tx) if (t.recurringId === r.id) { t.accountId = data.accountId; t.categoryId = data.categoryId; if (t.note === oldLabel) t.note = data.label; }
         Object.assign(r, data, { active: nowActive });
         if (!wasActive && nowActive) { let mk = r.start; const curMk = mkOf(today()); while (mk < curMk) { if (!r.generated.includes(mk)) r.generated.push(mk); mk = nextMk(mk); } }
       } else S.recurring.push(Object.assign({ id: uid(), end: null, active: true, generated: [] }, data));
@@ -1938,7 +1953,18 @@ document.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && 
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const h = FORMS[f.dataset.form]; if (h) h(f); });
 document.addEventListener('keydown', e => { if (!sheetCtx) return; if (e.key === 'Escape') { closeSheet(); return; } if (sheetCtx.onKey) sheetCtx.onKey(e); });
 document.addEventListener('touchstart', () => { }, { passive: true });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.profile.onboarded) { const before = S.tx.length; runRecurring(); if (S.tx.length !== before && !sheetCtx) render(); } });
+let lastDay = today();
+function checkNewDay() {
+  if (!S.profile.onboarded || document.hidden) return;
+  const t = today(), before = S.tx.length, newDay = t !== lastDay;
+  if (newDay) { if (U.period === pStart(lastDay)) U.period = pStart(t); lastDay = t; }
+  runRecurring();
+  if ((newDay || S.tx.length !== before) && !sheetCtx) render();
+}
+document.addEventListener('visibilitychange', checkNewDay);
+window.addEventListener('pageshow', checkNewDay);
+window.addEventListener('focus', checkNewDay);
+setInterval(checkNewDay, 30000);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
 U.period = pStart(today());
