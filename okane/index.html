@@ -537,6 +537,31 @@ html[data-vt="prev"]::view-transition-new(main){animation:vt-in-l .34s cubic-bez
 }
 .wallet-track .wcard{transition:box-shadow .2s}
 .seg3 input,.chip input,.swatch input,.pat input,.mc input,.tile input{padding:0;border:0;margin:0;pointer-events:none;width:1px;height:1px;min-height:0}
+/* ================= import de relevés ================= */
+.imp-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:14px}
+.imp-sum div{background:var(--surface);border-radius:12px;padding:10px 4px;text-align:center;min-width:0}
+.imp-sum b{display:block;font:700 22px/1.1 var(--num);font-variant-numeric:tabular-nums}
+.imp-sum span{font-size:12px;color:var(--ink2)}
+.imp-list{margin-top:14px;padding:0 12px}
+.imp-row{display:grid;grid-template-columns:34px 1fr;gap:4px;padding:12px 0;border-top:1px solid var(--rule);transition:opacity .2s}
+.imp-row:first-child{border-top:0}
+.imp-row.off{opacity:.45}
+.imp-check{display:flex;align-items:flex-start;padding-top:1px;cursor:pointer;min-height:30px}
+.imp-check input{width:22px;height:22px;min-height:0;padding:0;margin:0;-webkit-appearance:auto;appearance:auto;accent-color:var(--ink);border-radius:6px}
+.imp-main{min-width:0}
+.imp-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.imp-label{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp-sub{font-size:13px;color:var(--muted);margin-top:2px;display:flex;gap:8px;min-width:0}
+.imp-sub time{flex:none}
+.imp-sub span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.imp-note{font-size:13.5px;color:var(--matcha);margin-top:6px}
+.imp-note.imp-fix{color:var(--ink);background:color-mix(in srgb,var(--yamabuki) 22%,transparent);padding:5px 9px;border-radius:8px}
+.imp-name{margin-top:8px;min-height:42px;padding:9px 11px;font-weight:600}
+.imp-row.deferred .imp-top .imp-label,.imp-row.new .imp-top .imp-label{font-size:12px;font-weight:600;color:var(--muted)}
+.imp-cat{margin-top:8px;min-height:40px;padding:8px 34px 8px 10px;font-size:15px}
+.imp-bar{position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;gap:10px;margin-top:16px;padding:12px 0 4px;background:linear-gradient(transparent,var(--paper) 35%);z-index:5}
+.imp-bar .btn{flex:1}
+.btn:disabled{opacity:.45;cursor:default}
 </style>
 </head>
 <body>
@@ -639,7 +664,7 @@ function defaultState() {
     version: 1,
     profile: { name: '', currency: 'EUR', startDay: 1, theme: 'auto', onboarded: false, lastBackup: null, defaultSavings: 0, lastAccountId: null },
     categories: DEFAULT_CATS.map(([id, name, emoji, kind, pillar]) => ({ id, name, emoji, kind, pillar, budget: 0 })),
-    tx: [], recurring: [], accounts: [], valuations: [], goals: [], trips: [], periods: {}, activeTripId: null
+    tx: [], recurring: [], accounts: [], valuations: [], goals: [], trips: [], periods: {}, activeTripId: null, importRules: {}
   };
 }
 function migrate(o) {
@@ -649,6 +674,7 @@ function migrate(o) {
   for (const k of ['categories', 'tx', 'recurring', 'accounts', 'valuations', 'goals', 'trips'])
     if (!Array.isArray(r[k])) r[k] = k === 'categories' ? defaultState().categories : [];
   if (!r.periods || typeof r.periods !== 'object') r.periods = {};
+  if (!r.importRules || typeof r.importRules !== 'object') r.importRules = {};
   for (const x of r.recurring) { if (!Array.isArray(x.generated)) x.generated = []; if (x.logo && !safeLogo(x.logo)) x.logo = null; }
   for (const a of r.accounts) if (a.logo && !safeLogo(a.logo)) a.logo = null;
   delete r.exportedAt; delete r.app;
@@ -967,6 +993,7 @@ function acctDetailHTML(a) {
   const ops = S.tx.filter(t => t.accountId === a.id || t.toAccountId === a.id).sort((x, y) => y.date.localeCompare(x.date) || (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 5);
   return `<div class="panel" style="padding:14px"><div class="ad-head"><div style="min-width:0"><h3>${esc(a.name)}</h3><p>${esc([a.bank, accTypeName(a.type)].filter(Boolean).join(', '))}</p></div><p class="ad-bal">${money(balance(a))}</p></div>
     <div class="btn-row"><button type="button" class="btn small ghost" style="flex:1" data-act="updateBalance" data-id="${a.id}">Ajuster le solde</button><button type="button" class="btn small ghost" style="flex:1" data-act="editAccount" data-id="${a.id}">Modifier</button></div>
+    <div class="btn-row" style="margin-top:8px"><button type="button" class="btn small primary" style="flex:1" data-act="go" data-tab="plus" data-sub="import" data-id="${a.id}">Importer un relevé de ce compte</button></div>
     ${ops.length ? `<h3 style="font-size:15px;margin:16px 0 2px">Dernières opérations</h3>${ops.map(txRow).join('')}` : '<p class="hint" style="margin-top:12px">Aucune opération sur ce compte pour l’instant. Choisis-le quand tu notes une dépense.</p>'}</div>`;
 }
 function attachWallet() {
@@ -1102,6 +1129,374 @@ function renderBackup() {
     <p>Tout est restauré à l’identique, images comprises. Tu peux ensuite supprimer Okane de l’ancien téléphone.</p></section>`;
   h += `<section class="set-group"><h2>Exporter pour un tableur</h2><p>Les opérations au format CSV, lisibles dans Numbers, Excel ou Google Sheets. Ce fichier ne permet pas de restaurer l’appli.</p><div class="btn-row"><button type="button" class="btn ghost" data-act="exportCSV">Exporter en CSV</button></div></section>`;
   return h;
+}
+
+/* ============ Import de relevés bancaires ============ */
+const nrm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+async function readText(file) {
+  const buf = await file.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^﻿/, ''); }
+  catch (e) { return new TextDecoder('windows-1252').decode(buf); }
+}
+function parseBankAmount(s) {
+  if (s == null) return NaN;
+  s = String(s).trim().replace(/[\s  €$£]|EUR/gi, '');
+  if (!s) return NaN;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  if (/-$/.test(s)) { neg = true; s = s.slice(0, -1); }
+  if (s[0] === '-' || s[0] === '−') { neg = true; s = s.slice(1); } else if (s[0] === '+') s = s.slice(1);
+  const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+  if (lc > -1 && ld > -1) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (lc > -1) s = s.split(',').length > 2 ? s.replace(/,/g, '') : s.replace(',', '.');
+  if (!/^\d*\.?\d+$/.test(s)) return NaN;
+  const n = parseFloat(s);
+  return isFinite(n) ? round2(neg ? -n : n) : NaN;
+}
+function mkDate(y, m, d) {
+  y = +y; m = +m; d = +d;
+  if (!(y > 1990 && y < 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+function parseBankDate(s) {
+  s = String(s || '').trim().replace(/^"|"$/g, ''); let m;
+  if ((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) return mkDate(m[1], m[2], m[3]);
+  if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/))) return mkDate(m[3].length === 2 ? '20' + m[3] : m[3], m[2], m[1]);
+  if ((m = s.match(/^(\d{4})(\d{2})(\d{2})/))) return mkDate(m[1], m[2], m[3]);
+  return null;
+}
+const decodeEnt = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'");
+function parseOFX(text) {
+  const get = (b, tag) => { const m = b.match(new RegExp('<' + tag + '>([^<\\r\\n]*)', 'i')); return m ? decodeEnt(m[1].trim()) : ''; };
+  const ops = text.split(/<STMTTRN>/i).slice(1).map(raw => {
+    const b = raw.split(/<\/STMTTRN>/i)[0];
+    const name = get(b, 'NAME'), memo = get(b, 'MEMO');
+    const label = (memo && memo !== name && !name.includes(memo) ? `${name} ${memo}` : name || memo || get(b, 'TRNTYPE')).replace(/\s+/g, ' ').trim();
+    return { date: parseBankDate(get(b, 'DTPOSTED') || get(b, 'DTUSER')), amount: parseBankAmount(get(b, 'TRNAMT')), label, fitid: get(b, 'FITID') };
+  }).filter(o => o.date && isFinite(o.amount) && o.amount !== 0);
+  let ledger = null;
+  const lb = text.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)[\s\S]*?<DTASOF>([^<\r\n]+)/i);
+  if (lb) { const a = parseBankAmount(lb[1]), d = parseBankDate(lb[2]); if (isFinite(a) && d) ledger = { amount: a, date: d }; }
+  return { ops, ledger };
+}
+function splitCSV(text, delim) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows.map(r => r.map(x => x.replace(/^=?"?|"?$/g, '').trim())).filter(r => r.some(x => x !== ''));
+}
+function detectDelim(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim()).slice(0, 40);
+  let best = ';', bestScore = -1;
+  for (const d of [';', ',', '\t', '|']) {
+    const counts = lines.map(l => splitCSV(l, d)[0]?.length || 1);
+    const freq = {}; counts.forEach(c => { if (c >= 3) freq[c] = (freq[c] || 0) + 1; });
+    const score = Math.max(0, ...Object.values(freq));
+    if (score > bestScore) { bestScore = score; best = d; }
+  }
+  return best;
+}
+function guessMap(headers) {
+  const H = headers.map(nrm);
+  const find = res => { for (const re of res) { const i = H.findIndex(x => re.test(x)); if (i > -1) return i; } return -1; };
+  const map = {
+    date: find([/^date (d'?|de l'?)?op/, /^dateop/, /^date operation/, /^completed date/, /^date comptable/, /^date$/, /^date\b(?!.*valeur)/, /^booking/, /^started date/]),
+    label: find([/^libelle/, /libelle/, /^label$/, /^description/, /^payee|beneficiaire|merchant|commercant|contrepartie/, /^nom/, /^detail/, /^reference|^communication/]),
+    amount: find([/^montant/, /^amount/, /montant/, /amount/, /^somme/]),
+    debit: find([/^debit/, /debit/]),
+    credit: find([/^credit/, /credit/]),
+    state: find([/^state$/, /^statut/, /^status/, /^etat/]),
+    fee: find([/^fee$/, /^frais$/]),
+    supplier: find([/^supplierfound/, /^marchand/, /^enseigne/]),
+    bcat: find([/^category$/, /^categorie$/, /^categorie operation/]),
+    bcat2: find([/^categoryparent/, /^categorie parent/, /^categorie principale/])
+  };
+  if (map.debit > -1 || map.credit > -1) { if (map.amount > -1 && (H[map.amount].includes('debit') || H[map.amount].includes('credit'))) map.amount = -1; }
+  return map;
+}
+function contentGuess(rows) {
+  const n = Math.max(...rows.slice(0, 30).map(r => r.length));
+  const sample = rows.slice(0, 30), stat = [];
+  for (let c = 0; c < n; c++) {
+    const vals = sample.map(r => r[c] || '').filter(Boolean);
+    stat.push({ c, date: vals.filter(v => parseBankDate(v)).length, num: vals.filter(v => /[\d][,.]\d{2}\b/.test(v) && isFinite(parseBankAmount(v))).length, len: vals.reduce((s, v) => s + v.length, 0) / Math.max(1, vals.length) });
+  }
+  const date = stat.slice().sort((a, b) => b.date - a.date)[0];
+  const amount = stat.filter(s => s.c !== date.c).sort((a, b) => b.num - a.num)[0];
+  const label = stat.filter(s => s.c !== date.c && (!amount || s.c !== amount.c)).sort((a, b) => b.len - a.len)[0];
+  return { date: date && date.date ? date.c : -1, label: label ? label.c : -1, amount: amount && amount.num ? amount.c : -1, debit: -1, credit: -1, state: -1, fee: -1 };
+}
+function prepareCSV(text) {
+  const delim = detectDelim(text), rows = splitCSV(text, delim);
+  if (!rows.length) return null;
+  let hdr = -1, map = null;
+  for (let i = 0; i < Math.min(rows.length, 25); i++) {
+    const m = guessMap(rows[i]);
+    if (m.date > -1 && (m.amount > -1 || m.debit > -1 || m.credit > -1)) { hdr = i; map = m; break; }
+  }
+  let headers;
+  if (hdr > -1) {
+    headers = rows[hdr];
+    if (map.label === -1) { const c = contentGuess(rows.slice(hdr + 1)); map.label = c.label; }
+  } else {
+    map = contentGuess(rows);
+    const n = Math.max(...rows.slice(0, 30).map(r => r.length));
+    headers = Array.from({ length: n }, (_, i) => `Colonne ${i + 1}`);
+  }
+  const confident = hdr > -1 && map.date > -1 && map.label > -1 && (map.amount > -1 || map.debit > -1 || map.credit > -1);
+  return { rows, hdr, headers, map, confident };
+}
+const PENDING_RE = /pend|attente|en cours|a venir|non comptabilis|reverted|declin|annul|refus|failed|autoris/;
+function csvToOps(csv) {
+  const { rows, hdr, map } = csv, ops = []; let pending = 0;
+  for (let i = hdr + 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (map.state > -1 && PENDING_RE.test(nrm(r[map.state]))) { pending++; continue; }
+    const date = parseBankDate(r[map.date]);
+    if (!date) continue;
+    let amount;
+    if (map.amount > -1) amount = parseBankAmount(r[map.amount]);
+    else {
+      const d = map.debit > -1 ? parseBankAmount(r[map.debit]) : NaN, c = map.credit > -1 ? parseBankAmount(r[map.credit]) : NaN;
+      amount = (isFinite(c) ? Math.abs(c) : 0) - (isFinite(d) ? Math.abs(d) : 0);
+      if (!isFinite(c) && !isFinite(d)) amount = NaN;
+    }
+    if (map.fee > -1) { const fee = parseBankAmount(r[map.fee]); if (isFinite(fee) && fee) amount = round2(amount - Math.abs(fee)); }
+    if (!isFinite(amount) || amount === 0) continue;
+    const sup = map.supplier > -1 ? String(r[map.supplier] || '').trim() : '';
+    ops.push({ date, amount: round2(amount), label: String(r[map.label] ?? '').replace(/\s+/g, ' ').trim(), fitid: '', supplier: /^(null|undefined|-|0)$/i.test(sup) ? '' : sup, bankCat: [map.bcat2 > -1 ? r[map.bcat2] : '', map.bcat > -1 ? r[map.bcat] : ''].filter(Boolean).join(' ') });
+  }
+  return { ops, pending };
+}
+
+/* --- libellés, catégories --- */
+function cleanLabel(raw) {
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (/^(retrait|ret dab|retrait dab|withdraw)/i.test(s)) return 'Retrait d’espèces';
+  s = s.replace(/^(paiement par carte|paiement cb|achat cb|facture carte|carte\s*x?\d*|cb\*?|prlv sepa|prelevement sepa|prelevement|prlv|vir(ement)? sepa (recu|emis)|vir(ement)? (recu|emis|en votre faveur|permanent|instantane( recu| emis)?|inst( recu| emis)?)|vir(ement)? sepa|virement|vir)\b[\s:.-]*/i, '');
+  s = s.replace(/\/(de|motif|ref|lib|ben|bén|id|mdt|ics|rum)\b\s*:?/gi, ' ').replace(/\b(carte|cb)\s*(x\d{4})?\s*$/i, '').replace(/\bX\d{4}\b/gi, '').replace(/\b\d{2}[\/.]\d{2}([\/.]\d{2,4})?\b/g, '').replace(/\bcarte\s*\d+\b/gi, '').replace(/\b(de|du|par)\s*:\s*/gi, '').replace(/\s+/g, ' ').trim();
+  if (s.length > 48) s = s.slice(0, 48).replace(/\s\S*$/, '');
+  if (s && s === s.toUpperCase()) s = s.toLowerCase().replace(/(^|[\s'’(\-\/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+  return s || String(raw || '').trim().slice(0, 48) || 'Opération';
+}
+const KEY_STOP = new Set(['vers', 'from', 'the', 'des', 'les', 'sas', 'sarl', 'eurl', 'paris', 'france', 'carte', 'paiement', 'achat', 'prlv', 'sepa', 'virement', 'recu', 'emis', 'www', 'com', 'pour', 'avec', 'motif', 'ref', 'facture', 'prelevement', 'retrait']);
+const merchantWords = raw => nrm(cleanLabel(raw)).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length > 2 && !/^\d+$/.test(w) && !KEY_STOP.has(w));
+const merchantKey = raw => merchantWords(raw).slice(0, 2).join(' ');
+function learnedRule(raw) {
+  const w = merchantWords(raw), get = k => { const v = k && S.importRules[k]; return !v ? null : typeof v === 'string' ? { cat: v } : v; };
+  return get(w.slice(0, 2).join(' ')) || get(w[0]);
+}
+function learnRule(raw, cat, name) {
+  const w = merchantWords(raw); if (!w.length) return;
+  const prev = learnedRule(raw) || {};
+  const rule = { cat: cat || prev.cat, name: name || prev.name };
+  S.importRules[w.slice(0, 2).join(' ')] = rule;
+  if (!S.importRules[w[0]]) S.importRules[w[0]] = w.length === 1 ? rule : { cat: rule.cat };
+}
+const AUTO_EXP = [
+  [/netflix|spotify|deezer|disney|canal ?\+|canalplus|prime video|amazon prime|apple\.com|itunes|youtube|crunchyroll|dazn|molotov|icloud|microsoft|adobe|dropbox|openai|chatgpt|anthropic|claude|playstation|xbox|nintendo|audible|kindle|google one/, 'abonnements'],
+  [/basic.?fit|fitness park|neoness|keep cool|orange bleue|on air|gymlib|salle de sport/, 'sport'],
+  [/carrefour|leclerc|auchan|lidl|aldi|intermarche|monoprix|franprix|casino|super u|hyper u|systeme u|utile|picard|grand frais|biocoop|naturalia|netto|cora|marche|epicerie|primeur/, 'courses'],
+  [/deliveroo|uber ?eats|just ?eat|mcdo|mc donald|burger|kfc|subway|starbucks|cafe |bistro|brasserie|restau|pizza|sushi|boulang|patisser|kebab|creperie|columbus|paul /, 'restos'],
+  [/sncf|ratp|navigo|transilien|\buber\b|bolt|heetch|blablacar|esso|shell|\bbp\b|avia|carburant|parking|indigo|saemes|peage|autoroute|vinci|sanef|aprr|velib|lime|dott|station/, 'transport'],
+  [/pharma|docteur|medecin|doctolib|dentist|opticien|laborato|hopital|clinique|kine|osteo/, 'sante'],
+  [/edf|engie|totalenergies|veolia|suez|free mobile|freebox|\bfree\b|orange|sosh|\bsfr\b|bouygues|b&you|prixtel|assurance|maif|macif|matmut|\baxa\b|allianz|groupama|gmf|mutuelle|\balan\b|impot|dgfip|tresor public/, 'factures'],
+  [/loyer|foncia|nexity|syndic|citya|orpi/, 'logement'],
+  [/cinema|ugc|pathe|mk2|ticketmaster|fnac spectacle|concert|theatre|musee|librairie|cultura|gibert|udemy|coursera/, 'culture'],
+  [/airbnb|booking\.com|hotel|ryanair|easyjet|air france|transavia|vueling|lufthansa|expedia|abritel|ouigo|trainline/, 'voyage'],
+  [/amazon|amzn|fnac|darty|boulanger|cdiscount|zara|uniqlo|decathlon|ikea|leroy merlin|castorama|action|primark|sephora|zalando|vinted|galeries lafayette|apple store/, 'shopping'],
+  [/retrait|dab/, 'autre']
+];
+const BANKCAT_EXP = [
+  [/restaurant|restauration|fast.?food|bar|cafe/, 'restos'], [/alimentation|supermarche|courses|epicerie/, 'courses'],
+  [/carburant|transport|auto|vehicule|parking|peage|train|taxi|vtc|metro/, 'transport'], [/sante|pharmacie|medecin|medical/, 'sante'],
+  [/loyer|logement|habitation|immobilier/, 'logement'], [/energie|electricite|gaz|eau|telephon|internet|mobile|assurance|impot|taxe|mutuelle|frais bancaires/, 'factures'],
+  [/abonnement|streaming|multimedia|musique|video/, 'abonnements'], [/sport/, 'sport'], [/cadeau|don/, 'cadeaux'],
+  [/voyage|vacances|hotel|hebergement|avion/, 'voyage'], [/culture|livre|presse|spectacle|cinema|education|formation/, 'culture'],
+  [/loisir|sortie/, 'sorties'], [/shopping|vetement|habillement|high.?tech|equipement|maison|bricolage|achats/, 'shopping']
+];
+const BANKCAT_INC = [[/salaire|revenu.*travail|paie|remuneration/, 'salaire'], [/remboursement|sante|mutuelle/, 'rembours'], [/prime|bonus/, 'prime']];
+const AUTO_INC = [[/salaire|paie|remuneration|payroll|salary/, 'salaire'], [/prime|bonus|interessement|participation/, 'prime'], [/rembours|cpam|ameli|mutuelle|refund|avoir/, 'rembours']];
+const catExists = id => S.categories.some(c => c.id === id);
+function guessCategory(raw, type, bankCat) {
+  const lr = learnedRule(raw), learned = lr && lr.cat;
+  if (learned && (learned.startsWith('trf:') ? acc(learned.slice(4)) : catExists(learned))) return learned;
+  const n = nrm(raw);
+  for (const r of S.recurring) { const l = nrm(r.label); if (r.type === type && l.length >= 4 && n.includes(l) && catExists(r.categoryId)) return r.categoryId; }
+  if (bankCat) { const bc = nrm(bankCat); for (const [re, id] of (type === 'income' ? BANKCAT_INC : BANKCAT_EXP)) if (re.test(bc) && catExists(id)) return id; }
+  for (const [re, id] of (type === 'income' ? AUTO_INC : AUTO_EXP)) if (re.test(n) && catExists(id)) return id;
+  return type === 'income' ? (catExists('autre_rev') ? 'autre_rev' : '') : (catExists('autre') ? 'autre' : '');
+}
+const hasImport = (t, id) => t.importIds && t.importIds.includes(id);
+function tokens(s) { return new Set(nrm(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length >= 4)); }
+function buildReview(accId, ops) {
+  const seen = {}, used = new Set();
+  const rows = ops.map(o => {
+    const base = o.fitid ? `${accId}:${o.fitid}` : `${accId}:${o.date}:${o.amount}:${nrm(o.label).slice(0, 40)}`;
+    seen[base] = (seen[base] || 0) + 1;
+    const importId = seen[base] > 1 ? `${base}#${seen[base]}` : base;
+    const type = o.amount < 0 ? 'expense' : 'income', amt = Math.abs(o.amount);
+    const lr = learnedRule(o.label);
+    const sup = o.supplier ? (o.supplier === o.supplier.toLowerCase() || o.supplier === o.supplier.toUpperCase() ? o.supplier.toLowerCase().replace(/(^|[\s'’(\-\/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : o.supplier) : '';
+    return { o, importId, type, amt, label: (lr && lr.name) || sup || cleanLabel(o.label), known: !!(lr && lr.name), status: 'new', on: true, cat: '', match: null };
+  });
+  const prevImp = S.tx.filter(t => t.importIds && t.importIds.some(x => x.startsWith(accId + ':'))), usedDup = new Set();
+  const sameDir = (t, r) => t.type === 'transfer' ? (r.type === 'expense' ? t.accountId === accId : t.toAccountId === accId) : t.type === r.type;
+  const overlap = (a, b) => { const A = tokens(a); return [...tokens(b)].some(w => A.has(w)) || (merchantKey(a) && merchantKey(a) === merchantKey(b)); };
+  for (const r of rows) {
+    if (S.tx.some(t => hasImport(t, r.importId))) { r.status = 'dup'; r.on = false; continue; }
+    if (r.type === 'expense' && /debit differe|releve differe|differe carte|carte.{0,30}differe|depenses carte/.test(nrm(r.o.label))) { r.status = 'deferred'; r.on = false; r.cat = guessCategory(r.o.label, r.type); continue; }
+    const fz = prevImp.find(t => !usedDup.has(t.id) && Math.abs(t.amount - r.amt) < 0.005 && Math.abs(daysBetween(t.date, r.o.date)) <= 3 && sameDir(t, r) && overlap(t.bankLabel || t.note || '', r.o.label));
+    if (fz) { r.status = 'dup'; r.on = false; usedDup.add(fz.id); continue; }
+    const near = t => !used.has(t.id) && !(t.importIds && t.importIds.some(x => x.startsWith(accId + ':'))) && Math.abs(daysBetween(t.date, r.o.date)) <= 5;
+    const sideOK = t => t.type === 'transfer' ? (r.type === 'expense' ? t.accountId === accId : t.toAccountId === accId) : (t.type === r.type && (t.accountId === accId || !t.accountId));
+    const cands = S.tx.filter(t => near(t) && sideOK(t));
+    let best = cands.filter(t => Math.abs(t.amount - r.amt) < 0.005).sort((a, b) => Math.abs(daysBetween(a.date, r.o.date)) - Math.abs(daysBetween(b.date, r.o.date)))[0];
+    if (best) { r.status = 'match'; r.match = best.id; used.add(best.id); continue; }
+    const tk = tokens(r.o.label);
+    best = cands.filter(t => t.type !== 'transfer' && Math.abs(daysBetween(t.date, r.o.date)) <= 3 && Math.abs(t.amount - r.amt) <= Math.max(5, r.amt * 0.3)
+      && ([...tokens(`${t.note || ''} ${cat(t.categoryId).name} ${rule(t.recurringId)?.label || ''}`)].some(w => tk.has(w)) || (t.categoryId && !['autre', 'autre_rev'].includes(t.categoryId) && guessCategory(r.o.label, r.type) === t.categoryId)))
+      .sort((a, b) => Math.abs(a.amount - r.amt) - Math.abs(b.amount - r.amt))[0];
+    if (best) { r.status = 'fix'; r.match = best.id; used.add(best.id); continue; }
+    r.cat = guessCategory(r.o.label, r.type, r.o.bankCat);
+  }
+  return rows.sort((a, b) => b.o.date.localeCompare(a.o.date));
+}
+function catSelect(r, i) {
+  const kind = r.type, others = liveAccounts().filter(a => a.id !== U.imp.accId);
+  const opts = S.categories.filter(c => c.kind === kind).map(c => `<option value="${c.id}" ${r.cat === c.id ? 'selected' : ''}>${esc(c.emoji)} ${esc(c.name)}</option>`).join('');
+  const trf = others.length ? `<optgroup label="${kind === 'expense' ? 'Virement vers' : 'Virement depuis'}">${others.map(a => `<option value="trf:${a.id}" ${r.cat === 'trf:' + a.id ? 'selected' : ''}>⇄ ${esc(a.name)}</option>`).join('')}</optgroup>` : '';
+  return `<select class="imp-cat" data-i="${i}" aria-label="Catégorie de ${esc(r.label)}">${opts}${trf}</select>`;
+}
+function impRowHTML(r, i) {
+  const t = r.match ? S.tx.find(x => x.id === r.match) : null;
+  const sign = r.type === 'income' ? '+' : '−';
+  let extra = '';
+  if (r.status === 'match' && t) extra = `<p class="imp-note">Déjà notée${t.note ? ` : « ${esc(t.note)} »` : ''} le ${esc(fdm(t.date))}. Elle sera rattachée au relevé, sans doublon.</p>`;
+  else if (r.status === 'fix' && t) extra = `<p class="imp-note imp-fix">Montant corrigé : ${esc(money(t.amount))} → ${esc(money(r.amt))}${t.note ? ` (« ${esc(t.note)} »)` : ''}</p>`;
+  else if (r.status === 'deferred') extra = `<p class="imp-note imp-fix">Total mensuel d’une carte à débit différé : non coché pour ne pas compter deux fois tes achats. Coche-le seulement si tu n’importes pas le détail des opérations de la carte.</p>`;
+  else if (r.status === 'new') extra = `<input class="imp-name" data-i="${i}" value="${esc(r.label)}" maxlength="80" aria-label="Nom de l’opération" enterkeyhint="done">${catSelect(r, i)}`;
+  return `<div class="imp-row ${r.status}${r.on ? '' : ' off'}"><label class="imp-check"><input type="checkbox" data-i="${i}" ${r.on ? 'checked' : ''} aria-label="Importer ${esc(r.label)}"></label>
+    <div class="imp-main"><div class="imp-top"><span class="imp-label">${esc(r.status === 'new' ? (r.known ? 'Reconnu' : 'Nouveau') : r.status === 'deferred' ? 'Débit différé' : r.label)}</span><span class="amt ${r.type === 'income' ? 'inc' : ''}">${sign}${money(r.amt)}</span></div>
+    <p class="imp-sub"><time>${esc(DF.dm.format(s2d(r.o.date)))}</time><span>Relevé : ${esc(r.o.label)}</span></p>${extra}</div></div>`;
+}
+const impCount = () => U.imp.rows.filter(r => r.on && r.status !== 'dup').length;
+function renderImport() {
+  const I = U.imp || (U.imp = { step: 'start', accId: defaultAccountId() });
+  const accs = liveAccounts();
+  let h = pageTop('Importer un relevé', 'Plus');
+  if (I.step === 'start' || !accs.length) {
+    h += `<p class="page-sub">Exporte tes opérations depuis le site ou l’appli de ta banque, puis importe le fichier ici. Okane ignore les doublons, retrouve les opérations déjà notées, corrige les montants et devine les catégories.</p>`;
+    if (!accs.length) return h + `<div class="empty-card" style="margin-top:14px"><p>Ajoute d’abord le compte concerné dans Épargne, avec son solde actuel.</p><button type="button" class="btn small primary" data-act="newAccount">Ajouter un compte</button></div>`;
+    const sel = acc(I.accId) ? I.accId : defaultAccountId();
+    const lastImp = acc(sel) && acc(sel).lastImport;
+    h += `<section class="set-group"><div>${accPicker('impAcc', sel, 'Compte du relevé', false)}</div>
+      <p style="margin-top:2px">${lastImp ? `Dernier import sur ce compte : opérations jusqu’au ${esc(DF.dmy.format(s2d(lastImp)))}.` : 'Aucun import sur ce compte pour l’instant.'}</p>
+      <div class="btn-row"><label class="btn primary file-btn">Choisir le fichier du relevé<input type="file" id="impFile" accept=".ofx,.qfx,.csv,.txt,.tsv,text/csv,text/plain,application/x-ofx,application/vnd.intu.qfx" aria-label="Choisir le fichier du relevé"></label></div></section>
+      <section class="set-group"><h2>Conseils</h2><ol>
+      <li>Choisis le format <b style="color:var(--ink)">OFX</b> si ta banque le propose (parfois appelé « Money » ou « Quicken »), sinon <b style="color:var(--ink)">CSV</b> (« Excel »).</li>
+      <li>N’exporte que les opérations comptabilisées. Les opérations en cours de validation sont ignorées quand le fichier les signale.</li>
+      <li>Tu peux importer plusieurs fois la même période : les doublons sont reconnus et ignorés.</li>
+      <li>Continue à noter à la main les paiements en espèces : ils n’apparaissent pas sur le relevé.</li></ol></section>`;
+    return h;
+  }
+  const a = acc(I.accId);
+  if (I.step === 'map') {
+    const c = I.csv, roles = [['date', 'Date', true], ['label', 'Libellé', true], ['amount', 'Montant (si une seule colonne)', false], ['debit', 'Débit', false], ['credit', 'Crédit', false], ['state', 'Statut (facultatif)', false]];
+    const sample = c.rows[c.hdr + 1] || [];
+    const prev = csvToOps(c).ops.slice(0, 5);
+    h += `<p class="page-sub">Indique à quoi correspondent les colonnes de ton fichier « ${esc(I.fileName)} ». Il faut une date, un libellé, et soit un montant, soit des colonnes débit et crédit.</p>
+      <section class="set-group">${roles.map(([k, n]) => `<label class="field"><span>${n}</span><select class="imp-map" data-role="${k}"><option value="-1">Aucune</option>${c.headers.map((hd, i) => `<option value="${i}" ${c.map[k] === i ? 'selected' : ''}>${esc(hd)}${sample[i] ? ` (ex. ${esc(String(sample[i]).slice(0, 24))})` : ''}</option>`).join('')}</select></label>`).join('')}</section>
+      <section class="sec"><div class="sec-head"><h2>Aperçu</h2></div><div class="panel">${prev.length ? prev.map(o => `<div class="row-simple" style="cursor:default;grid-template-columns:70px 1fr auto"><span class="small-meta" style="margin:0">${esc(DF.dm.format(s2d(o.date)))}</span><span class="tx-title">${esc(cleanLabel(o.label))}</span><span class="amt ${o.amount > 0 ? 'inc' : ''}">${o.amount > 0 ? '+' : '−'}${money(Math.abs(o.amount))}</span></div>`).join('') : '<p class="empty">Aucune opération lisible avec ces colonnes.</p>'}</div></section>
+      <div class="btn-row"><button type="button" class="btn ghost" data-act="impRestart">Annuler</button><button type="button" class="btn primary" data-act="impMapDone" ${prev.length ? '' : 'disabled'}>Continuer</button></div>`;
+    return h;
+  }
+  if (I.step === 'review') {
+    const R = I.rows, nNew = R.filter(r => r.status === 'new').length, nMatch = R.filter(r => r.status === 'match').length, nFix = R.filter(r => r.status === 'fix').length, dups = R.filter(r => r.status === 'dup');
+    const span = R.length ? `du ${DF.dm.format(s2d(R[R.length - 1].o.date))} au ${DF.dm.format(s2d(R[0].o.date))}` : '';
+    h += `<p class="page-sub">« ${esc(I.fileName)} » sur ${esc(a ? a.name : 'le compte')}, ${esc(span.replace(/\.$/, ''))}.</p>
+      <div class="imp-sum"><div><b>${nNew}</b><span>nouvelles</span></div><div><b>${nMatch}</b><span>déjà notées</span></div><div><b>${nFix}</b><span>à corriger</span></div><div><b>${dups.length}</b><span>déjà importées</span></div></div>
+      ${I.pending ? `<p class="foot-note">${I.pending} opération${I.pending > 1 ? 's' : ''} en cours de validation ignorée${I.pending > 1 ? 's' : ''} : elle${I.pending > 1 ? 's' : ''} sera${I.pending > 1 ? 'nt' : ''} importée${I.pending > 1 ? 's' : ''} au prochain relevé, avec le montant définitif.</p>` : ''}
+      <p class="foot-note">La banque affiche parfois la société et non l’enseigne (par exemple la raison sociale d’un franchisé). Renomme l’opération et choisis sa catégorie : Okane retient ce choix pour les prochains relevés.</p>`;
+    const act = R.map((r, i) => r.status === 'dup' ? '' : impRowHTML(r, i)).join('');
+    h += act ? `<div class="panel imp-list">${act}</div>` : '<div class="empty-card" style="margin-top:14px"><p>Tout est déjà dans Okane : rien de nouveau dans ce relevé.</p></div>';
+    if (dups.length) h += `<details class="table" style="margin-top:12px"><summary>${dups.length} opération${dups.length > 1 ? 's' : ''} déjà importée${dups.length > 1 ? 's' : ''}, ignorée${dups.length > 1 ? 's' : ''}</summary><table><tbody>${dups.map(r => `<tr><td>${esc(DF.dm.format(s2d(r.o.date)))} ${esc(r.label)}</td><td>${r.type === 'income' ? '+' : '−'}${esc(money(r.amt))}</td></tr>`).join('')}</tbody></table></details>`;
+    h += `<div class="imp-bar"><button type="button" class="btn ghost" data-act="impRestart" style="flex:0 0 auto;width:auto">Annuler</button><button type="button" class="btn primary" data-act="doImport" id="impGo" ${impCount() ? '' : 'disabled'}>${impBtnLabel()}</button></div>`;
+    return h;
+  }
+  // done
+  const res = I.result;
+  h += `<section class="hero" style="margin-top:12px" data-pattern="vagues"><span class="wc-pattern hero-pat" aria-hidden="true"></span><p class="hero-label">Relevé importé sur ${esc(a ? a.name : 'le compte')}</p><p class="hero-num" style="font-size:34px">${res.added + res.linked + res.fixed} opération${res.added + res.linked + res.fixed > 1 ? 's' : ''}</p>
+    <p class="hero-sub">${res.added} ajoutée${res.added > 1 ? 's' : ''}, ${res.linked} rattachée${res.linked > 1 ? 's' : ''} à une saisie existante, ${res.fixed} montant${res.fixed > 1 ? 's' : ''} corrigé${res.fixed > 1 ? 's' : ''}.</p></section>`;
+  if (a) {
+    if (res.ledger && res.ledger.date >= (a.initialDate || '')) {
+      const okBal = balance(a, res.ledger.date), diff = round2(res.ledger.amount - okBal);
+      h += Math.abs(diff) < 0.01
+        ? `<div class="result" style="background:var(--surface)"><span class="ic" aria-hidden="true">✓</span><p>Le solde d’Okane correspond à celui de ta banque au ${esc(DF.dmy.format(s2d(res.ledger.date)))} : <b>${money(res.ledger.amount)}</b>.</p></div>`
+        : `<section class="set-group"><h2>Solde à vérifier</h2><p>Ta banque indique <b style="color:var(--ink)">${money(res.ledger.amount)}</b> au ${esc(DF.dmy.format(s2d(res.ledger.date)))}, Okane calcule <b style="color:var(--ink)">${money(okBal)}</b> (écart de ${money(diff)}). L’écart vient souvent d’opérations notées avant le premier import.</p><div class="btn-row"><button type="button" class="btn primary" data-act="alignBalance">Aligner le solde sur la banque</button></div></section>`;
+    } else h += `<section class="set-group"><h2>Solde du compte</h2><p>Okane calcule <b style="color:var(--ink)">${money(balance(a))}</b>. S’il diffère du solde affiché par ta banque, ajuste-le une fois : les prochains imports resteront alignés.</p><div class="btn-row"><button type="button" class="btn ghost" data-act="updateBalance" data-id="${a.id}">Ajuster le solde</button></div></section>`;
+  }
+  h += `<div class="btn-row"><button type="button" class="btn ghost" data-act="tab" data-tab="mois">Voir le mois</button><button type="button" class="btn ghost" data-act="impRestart">Importer un autre relevé</button></div>`;
+  return h;
+}
+function impBtnLabel() { const n = impCount(); return n ? `Importer ${n} opération${n > 1 ? 's' : ''}` : 'Rien à importer'; }
+async function onImportFile(file) {
+  const accId = checkedVal(document, 'impAcc') || defaultAccountId();
+  try {
+    const text = await readText(file);
+    if (/<OFX>|<STMTTRN>|OFXHEADER/i.test(text)) {
+      const { ops, ledger } = parseOFX(text);
+      if (!ops.length) throw new Error('vide');
+      U.imp = { step: 'review', accId, fileName: file.name, ops, ledger, pending: 0, rows: buildReview(accId, ops) };
+    } else {
+      const csv = prepareCSV(text);
+      if (!csv) throw new Error('vide');
+      U.imp = { step: 'map', accId, fileName: file.name, csv, ledger: null, pending: 0 };
+      if (csv.confident) {
+        const r = csvToOps(csv);
+        if (r.ops.length) Object.assign(U.imp, { step: 'review', ops: r.ops, pending: r.pending, rows: buildReview(accId, r.ops) });
+      }
+    }
+    nav(() => { scrollTo(0, 0); }, 'next');
+  } catch (e) {
+    alert('Ce fichier n’a pas pu être lu. Choisis un export OFX ou CSV des opérations de ton compte.');
+  }
+}
+function doImport() {
+  const I = U.imp, a = acc(I.accId); if (!a) return;
+  let added = 0, linked = 0, fixed = 0, maxDate = a.lastImport || '';
+  for (const r of I.rows) {
+    if (!r.on || r.status === 'dup') continue;
+    if (r.o.date > maxDate) maxDate = r.o.date;
+    const t = r.match ? S.tx.find(x => x.id === r.match) : null;
+    if (r.status === 'deferred' && !r.cat) r.cat = 'autre';
+    if ((r.status === 'match' || r.status === 'fix') && t) {
+      t.importIds = (t.importIds || []).concat(r.importId); if (!t.bankLabel) t.bankLabel = r.o.label;
+      if (t.type !== 'transfer' && !t.accountId) t.accountId = a.id;
+      if (r.status === 'fix') { t.amount = r.amt; t.date = r.o.date; fixed++; } else linked++;
+      continue;
+    }
+    const base = { id: uid(), amount: r.amt, date: r.o.date, note: r.label, importIds: [r.importId], bankLabel: r.o.label, createdAt: Date.now() };
+    if (r.cat.startsWith('trf:')) {
+      const other = r.cat.slice(4);
+      S.tx.push(Object.assign(base, { type: 'transfer', categoryId: null, accountId: r.type === 'expense' ? a.id : other, toAccountId: r.type === 'expense' ? other : a.id }));
+    } else {
+      S.tx.push(Object.assign(base, { type: r.type, categoryId: r.cat || (r.type === 'income' ? 'autre_rev' : 'autre'), accountId: a.id }));
+    }
+    learnRule(r.o.label, r.cat, r.renamed ? r.label : null);
+    added++;
+  }
+  a.lastImport = maxDate || a.lastImport;
+  save();
+  U.imp = { step: 'done', accId: a.id, result: { added, linked, fixed, ledger: I.ledger } };
+  render({ enter: true }); scrollTo(0, 0); stamp('Relevé importé');
 }
 
 /* ============ Vue : Mois ============ */
@@ -1260,11 +1655,13 @@ function renderPlus() {
     case 'bilan': return renderBilan();
     case 'reglages': return renderSettings();
     case 'sauvegarde': return renderBackup();
+    case 'import': return renderImport();
   }
   const subs = S.recurring.filter(r => r.active && r.subscription && r.type === 'expense');
   const subTotal = subs.reduce((s, r) => s + monthlyEq(r), 0);
   const at = trip(S.activeTripId);
   const items = [
+    ['import', '🏦', 'Importer un relevé bancaire', (() => { const d = liveAccounts().map(a => a.lastImport || '').sort().pop(); return d ? `Jusqu’au ${fdm(d)}` : ''; })()],
     ['bilan', '🪷', 'Bilan du mois', pLabel(pStart(today()))],
     ['recurrents', '🔁', 'Abonnements et opérations récurrentes', subs.length ? `${money0(subTotal)} / mois` : ''],
     ['voyages', '✈️', 'Voyages', at ? 'Mode voyage actif' : (S.trips.length ? String(S.trips.length) : '')],
@@ -1472,6 +1869,7 @@ function txSheet(opts = {}) {
     ${accs.length >= 2 ? accPicker('fromAcc', t && t.type === 'transfer' ? t.accountId : '', 'Depuis', false, 'f-trf') + accPicker('toAcc', t && t.type === 'transfer' ? t.toAccountId : '', 'Vers', false, 'f-trf') : ''}
     ${S.trips.length ? `<label class="field f-exp"><span>Voyage</span><select name="tripId"><option value="">Aucun</option>${S.trips.map(tr => `<option value="${tr.id}" ${tr.id === tripSel ? 'selected' : ''}>${esc(tr.emoji)} ${esc(tr.name)}</option>`).join('')}</select></label>` : ''}
     ${!t ? `<label class="switch f-notrf"><span>Répéter chaque mois</span><input type="checkbox" name="repeat"></label><label class="switch f-repeat f-exp"><span>C’est un abonnement</span><input type="checkbox" name="isSub"></label>` : ''}
+    ${t && t.bankLabel ? `<p class="hint">Libellé sur le relevé : ${esc(t.bankLabel)}. Si tu changes le nom ou la catégorie, Okane s’en souviendra aux prochains imports.</p>` : ''}
     ${r ? `<p class="hint">Cette opération vient de « ${esc(r.label)} », qui se répète chaque mois. Tes changements ici ne concernent que cette fois-ci. <button type="button" class="txt-btn" style="padding-left:0" data-act="editRecurring" data-id="${r.id}">Modifier la récurrence</button></p>` : ''}`;
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del'];
   const keypad = `<div class="amount-display" role="status" aria-live="polite"><span class="ad-val empty">0</span><span class="ad-cur" aria-hidden="true">${esc(curSym())}</span></div><div class="keypad" role="group" aria-label="Pavé numérique">${keys.map(k => `<button type="button" class="key${k === ',' || k === 'del' ? ' fn' : ''}" data-key="${k}" aria-label="${k === 'del' ? 'Effacer le dernier chiffre' : k === ',' ? 'Virgule' : k}">${k === 'del' ? '⌫' : k}</button>`).join('')}</div>`;
@@ -1540,7 +1938,7 @@ function txSheet(opts = {}) {
         Object.assign(rec, { categoryId: cid, accountId: checkedVal(form, 'accountId') || null, toAccountId: null, tripId: ty === 'expense' ? (val(form, 'tripId') || null) : null });
       }
       let id;
-      if (t) { Object.assign(t, rec); id = t.id; }
+      if (t) { const before = { note: t.note, cat: t.categoryId }; Object.assign(t, rec); id = t.id; if (t.bankLabel && t.type !== 'transfer' && (before.note !== rec.note || before.cat !== rec.categoryId)) learnRule(t.bankLabel, rec.categoryId, rec.note && rec.note !== before.note ? rec.note : null); }
       else {
         const nt = Object.assign({ id: uid(), createdAt: Date.now() }, rec);
         if (ty !== 'transfer' && isChecked(form, 'repeat')) {
@@ -1842,7 +2240,11 @@ const A = {
   thisPeriod() { const dir = pStart(today()) > U.period ? 'next' : 'prev'; nav(() => { U.period = pStart(today()); U.day = null; }, dir); },
   pickDay(el) { U.day = el.dataset.date; render(); },
   editSavings() { savingsSheet(U.period); },
-  go(el) { closeSheet(); nav(() => { U.tab = el.dataset.tab || U.tab; U.sub = el.dataset.sub || null; U.subId = el.dataset.id || null; scrollTo(0, 0); }, 'next'); },
+  go(el) { closeSheet(); nav(() => { U.tab = el.dataset.tab || U.tab; U.sub = el.dataset.sub || null; U.subId = el.dataset.id || null; if (U.sub === 'import') U.imp = { step: 'start', accId: el.dataset.id || defaultAccountId() }; scrollTo(0, 0); }, 'next'); },
+  impRestart() { nav(() => { U.imp = { step: 'start', accId: U.imp && U.imp.accId }; scrollTo(0, 0); }, 'prev'); },
+  impMapDone() { const r = csvToOps(U.imp.csv); if (!r.ops.length) { toast('Aucune opération lisible : vérifie les colonnes.'); return; } nav(() => { Object.assign(U.imp, { step: 'review', ops: r.ops, pending: r.pending, rows: buildReview(U.imp.accId, r.ops) }); scrollTo(0, 0); }, 'next'); },
+  doImport() { doImport(); },
+  alignBalance() { const I = U.imp, a = I && acc(I.accId), L = I && I.result && I.result.ledger; if (!a || !L) return; const diff = round2(L.amount - balance(a, L.date)); if (Math.abs(diff) >= 0.01) S.valuations.push({ id: uid(), accountId: a.id, date: L.date, delta: diff }); save(); render(); toast('Solde aligné sur la banque'); },
   back() { nav(() => { if (U.sub === 'trip') { U.sub = 'voyages'; U.subId = null; } else U.sub = null; scrollTo(0, 0); }, 'prev'); },
   cardTap(el) { if (el.classList.contains('active')) accountSheet(el.dataset.id); else el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', inline: 'center', block: 'nearest' }); },
   setDate(el) { const f = el.closest('form'); f.elements.namedItem('date').value = el.dataset.d; if (f._syncDate) f._syncDate(); },
@@ -1953,6 +2355,20 @@ document.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && 
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const h = FORMS[f.dataset.form]; if (h) h(f); });
 document.addEventListener('keydown', e => { if (!sheetCtx) return; if (e.key === 'Escape') { closeSheet(); return; } if (sheetCtx.onKey) sheetCtx.onKey(e); });
 document.addEventListener('touchstart', () => { }, { passive: true });
+document.addEventListener('input', e => { const el = e.target; if (U.imp && el.classList && el.classList.contains('imp-name')) { const r = U.imp.rows[+el.dataset.i], v = el.value.trim(); if (v) { r.label = v; r.renamed = true; } } });
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.id === 'impFile') { const f = el.files[0]; el.value = ''; if (f) onImportFile(f); return; }
+  if (el.name === 'impAcc' && U.imp) { U.imp.accId = el.value; render(); return; }
+  if (!U.imp) return;
+  if (el.classList.contains('imp-map')) { U.imp.csv.map[el.dataset.role] = +el.value; render(); return; }
+  if (el.classList.contains('imp-cat')) { U.imp.rows[+el.dataset.i].cat = el.value; return; }
+  if (el.classList.contains('imp-name')) { const r = U.imp.rows[+el.dataset.i], v = el.value.trim(); if (v && v !== r.label) { r.label = v; r.renamed = true; } return; }
+  if (el.matches('.imp-check input')) {
+    const r = U.imp.rows[+el.dataset.i]; r.on = el.checked; el.closest('.imp-row').classList.toggle('off', !el.checked);
+    const go = $('#impGo'); if (go) { go.textContent = impBtnLabel(); go.disabled = !impCount(); }
+  }
+});
 let lastDay = today();
 function checkNewDay() {
   if (!S.profile.onboarded || document.hidden) return;
